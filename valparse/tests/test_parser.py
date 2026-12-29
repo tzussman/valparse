@@ -2,7 +2,10 @@
 
 import filecmp
 import signal
+import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import pytest
 
 import valparse
 from valparse import Parser, ValgrindErrorKind
@@ -108,6 +111,30 @@ Total bytes leaked: 0
 '''
 
     assert str(valfile) == valfile_str
+
+
+def test_extra_status_after_fork(tmp_path):
+    """An extra FINISHED block should not prevent parsing the rest of the report."""
+    tree = ET.parse(Path(__file__).parent / 'data/bad-test.xml')
+    tree.getroot().append(ET.fromstring('<status><state>FINISHED</state><time>00:00:00:01.000</time></status>'))
+    filename = tmp_path / 'forked.xml'
+    tree.write(filename)
+
+    with pytest.warns(UserWarning, match='Expected 2 <status> tags, found 3'):
+        report = Parser(filename)
+
+    assert report.status.start == '00:00:00:00.047 '
+    assert report.status.end == '00:00:00:01.000'
+    assert report.uniqueErrCount() == 2
+
+
+def test_incomplete_status():
+    """Keep the available timestamp when a status block is missing."""
+    running = ET.fromstring('<status><state>RUNNING</state><time>00:00:00:00.047</time></status>')
+    with pytest.warns(UserWarning, match='Expected 2 <status> tags, found 1'):
+        status = valparse.Status.from_xml_elements([running])
+    assert status.start == '00:00:00:00.047'
+    assert status.end is None
 
 
 def test_suppression_dump():

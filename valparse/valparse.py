@@ -2,13 +2,13 @@
 # https://sourceware.org/git/?p=valgrind.git;a=blob_plain;f=docs/internals/xml-output-protocol4.txt
 
 import signal
+import warnings
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from enum import Enum
 from typing import List, Tuple, Optional
 
 from valparse.util import elem_find_text, elem_find_int, elem_find_all_text
-
 
 # Errors
 
@@ -145,26 +145,27 @@ class Status:
 
     Parameters
     ----------
-    start: str
-        Start time of Valgrind run
+    start: str or None
+        Last reported RUNNING time, if available.
 
-    end: str
-        End time of Valgrind run
+    end: str or None
+        Last reported FINISHED time, if available.
 
-    Raises
+    Warns
     ------
-    ValgrindFormatError
-        If the <status> block does not meet Valgrind protocol specifications
+    UserWarning
+        If the report does not contain exactly two <status> blocks.
     """
 
-    start: str
-    end: str
+    start: Optional[str]
+    end: Optional[str]
 
     @classmethod
     def from_xml_elements(cls, el: List[ET.Element]) -> 'Status':
         """Takes in list of <status> blocks"""
         if len(el) != 2:
-            raise ValgrindFormatError("Incorrect number of <status> tags.")
+            # Forked processes can produce extra status blocks in a single report.
+            warnings.warn(f"Expected 2 <status> tags, found {len(el)}.", stacklevel=2)
 
         start, end = None, None
 
