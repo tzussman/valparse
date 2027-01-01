@@ -37,6 +37,16 @@ _SUPPORTED_VERSIONS = ['4']
 _SUPPORTED_TOOLS = ['memcheck']  # 'helgrind', 'drd', 'exp-ptrcheck'
 
 
+def _fmt_field(label: str, value: object, indent: int = 0) -> str:
+    """Format a labeled field line with optional two-space indentation."""
+    return f"{'  ' * indent}{label}: {value}\n"
+
+
+def _fmt_stack(stack: List['Frame']) -> str:
+    """Format a sequence of stack frames."""
+    return "".join(f"Stack:\n{frame}" for frame in stack)
+
+
 class ValgrindErrorKind(Enum):
     """Enum representing Valgrind error types"""
 
@@ -121,20 +131,13 @@ class Arguments:
         return cls(valexe, valargs, exe, exeargs)
 
     def __str__(self):
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = "Valgrind executable" + value(self.valexe)
+        result = _fmt_field("Valgrind executable", self.valexe)
         if self.valargs:
-            result += "Valgrind args:"
-            for valarg in self.valargs:
-                result += " " + valarg
+            result += "Valgrind args: " + " ".join(self.valargs)
 
-        result += "\nExecutable" + value(self.exe)
+        result += "\n" + _fmt_field("Executable", self.exe)
         if self.exeargs:
-            result += "Args:"
-            for exearg in self.exeargs:
-                result += " " + exearg
+            result += "Args: " + " ".join(self.exeargs)
 
         return result
 
@@ -177,13 +180,7 @@ class Status:
         return cls(start, end)
 
     def __str__(self):
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = "Start time" + value(self.start)
-        result += "End time" + value(self.end)
-
-        return result
+        return _fmt_field("Start time", self.start) + _fmt_field("End time", self.end)
 
 
 @dataclass
@@ -225,30 +222,15 @@ class Frame:
         return cls(**fields)
 
     def __str__(self):
-        def indent(name):
-            return f"  {name}"
-
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = indent("Instruction Pointer") + value(self.ip)
-
-        if self.obj is not None:
-            result += indent("Object") + value(self.obj)
-
-        if self.fn is not None:
-            result += indent("Function") + value(self.fn)
-
-        if self.dir is not None:
-            result += indent("Directory") + value(self.dir)
-
-        if self.file is not None:
-            result += indent("File") + value(self.file)
-
-        if self.line is not None:
-            result += indent("Line") + value(self.line)
-
-        return result
+        fields = (
+            ("Instruction Pointer", self.ip),
+            ("Object", self.obj),
+            ("Function", self.fn),
+            ("Directory", self.dir),
+            ("File", self.file),
+            ("Line", self.line),
+        )
+        return "".join(_fmt_field(label, val, indent=1) for label, val in fields if val is not None)
 
 
 @dataclass
@@ -273,21 +255,11 @@ class SFrame:
         return cls(**fields)
 
     def __str__(self):
-        def indent(name):
-            return f"  {name}"
-
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = ""
-
-        if self.obj is not None:
-            result += indent("Object") + value(self.obj)
-
-        if self.fun is not None:
-            result += indent("Function") + value(self.fun)
-
-        return result
+        fields = (
+            ("Object", self.obj),
+            ("Function", self.fun),
+        )
+        return "".join(_fmt_field(label, val, indent=1) for label, val in fields if val is not None)
 
 
 @dataclass
@@ -353,20 +325,10 @@ class ValgrindError:
         return self.kind not in LEAK_KINDS
 
     def __str__(self):
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        if self.isLeak():
-            result = "Leak kind" + value(self.kind)
-            result += "Leak message" + value(self.msg)
-        else:
-            result = "Error kind" + value(self.kind)
-            result += "Error message" + value(self.msg)
-
-        for frame in self.stack:
-            result += f"Stack:\n{frame.__str__()}"
-
-        return result
+        prefix = "Leak" if self.isLeak() else "Error"
+        return (
+            _fmt_field(f"{prefix} kind", self.kind) + _fmt_field(f"{prefix} message", self.msg) + _fmt_stack(self.stack)
+        )
 
 
 @dataclass
@@ -392,13 +354,7 @@ class SuppCount:
         return cls(count, name)
 
     def __str__(self):
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = "Count" + value(self.count)
-        result += "Name" + value(self.name)
-
-        return result
+        return _fmt_field("Count", self.count) + _fmt_field("Name", self.name)
 
 
 @dataclass
@@ -456,17 +412,10 @@ class Suppression:
         return rawtext + "}\n"
 
     def __str__(self):
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = "Suppression kind" + value(self.kind)
-
-        for sframe in self.stack:
-            result += f"Stack frame:\n{sframe.__str__()}"
-
+        result = _fmt_field("Suppression kind", self.kind)
+        result += "".join(f"Stack frame:\n{sframe}" for sframe in self.stack)
         if self.auxkind is not None:
-            result += "Aux kind" + value(self.auxkind)
-
+            result += _fmt_field("Aux kind", self.auxkind)
         return result
 
 
@@ -531,22 +480,21 @@ class FatalSignal:
         return signal.Signals[self.signame]
 
     def __str__(self):
-        def value(val):
-            return f": {val.__str__()}\n"
-
-        result = "Thread ID" + value(self.tid)
-        result += "Signal number" + value(self.signo)
-        result += "Name" + value(self.signame)
-        result += "Code" + value(self.sicode)
-        result += "Address" + value(self.siaddr)
-        for frame in self.stack:
-            result += f"Stack:\n{frame.__str__()}"
+        fields = (
+            ("Thread ID", self.tid),
+            ("Signal number", self.signo),
+            ("Name", self.signame),
+            ("Code", self.sicode),
+            ("Address", self.siaddr),
+        )
+        result = "".join(_fmt_field(label, val) for label, val in fields)
+        result += _fmt_stack(self.stack)
 
         if self.event is not None:
-            result += "Event" + value(self.event)
+            result += _fmt_field("Event", self.event)
 
         if self.threadname is not None:
-            result += "Thread name" + value(self.threadname)
+            result += _fmt_field("Thread name", self.threadname)
 
         return result
 
@@ -700,30 +648,25 @@ class Parser:
         return bool(self.signal)
 
     def __str__(self):
-        result = self.args.__str__() + "\n\n"
+        result = f"{self.args}\n\n"
 
         if self.hasFatalSignal():
-            result += "Fatal signal:\n" + self.signal.__str__() + "\n\n"
+            result += f"Fatal signal:\n{self.signal}\n\n"
 
-        result += "Status:\n" + self.status.__str__() + "\n\n"
+        result += f"Status:\n{self.status}\n\n"
 
-        result += "Errors present: " + self.errcount.__str__() + "\n\n"
-        for err in self.errs:
-            result += err.__str__() + "\n"
+        result += _fmt_field("Errors present", self.errcount) + "\n"
+        result += "".join(f"{err}\n" for err in self.errs)
 
-        result += "\nLeaks present: " + self.leakcount.__str__() + "\n\n"
-        for leak in self.leaks:
-            result += leak.__str__() + "\n"
+        result += "\n" + _fmt_field("Leaks present", self.leakcount) + "\n"
+        result += "".join(f"{leak}\n" for leak in self.leaks)
 
         result += "\nSuppressions:\n"
-
-        if len(self.suppressions) == 0:
+        if not self.suppressions:
             result += "none\n"
-        for supp in self.suppressions:
-            result += supp.__str__() + "\n"
+        result += "".join(f"{supp}\n" for supp in self.suppressions)
 
-        result += "\nTotal bytes leaked: " + self.totalBytesLeaked().__str__() + "\n"
-
+        result += "\n" + _fmt_field("Total bytes leaked", self.totalBytesLeaked())
         return result
 
 

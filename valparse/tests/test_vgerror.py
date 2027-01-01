@@ -238,3 +238,47 @@ Aux kind: Test suppression
 '''
 
     assert str(supp) == supp_str
+
+
+def test_str_omits_optional_fields():
+    """Optional fields and empty argument lists are omitted from __str__ output."""
+    args = valparse.Arguments(
+        valexe="/usr/bin/valgrind.bin",
+        valargs=[],
+        exe="./fake_file",
+        exeargs=[],
+    )
+    assert str(args) == "Valgrind executable: /usr/bin/valgrind.bin\n\nExecutable: ./fake_file\n"
+
+    frame = valparse.Frame(ip="0x108706")
+    assert str(frame) == "  Instruction Pointer: 0x108706\n"
+
+    sframe = valparse.SFrame(fun="main")
+    assert str(sframe) == "  Function: main\n"
+
+    supp = valparse.Suppression(
+        name="test_supp",
+        kind="Memcheck:Addr4",
+        stack=[sframe],
+    )
+    assert str(supp) == "Suppression kind: Memcheck:Addr4\nStack frame:\n  Function: main\n"
+
+    sig = valparse.FatalSignal(
+        tid=1,
+        signo=11,
+        signame="SIGSEGV",
+        sicode=1,
+        siaddr="0x0",
+        stack=[frame],
+        event="segfault",
+    )
+    assert str(sig) == (
+        "Thread ID: 1\n"
+        "Signal number: 11\n"
+        "Name: SIGSEGV\n"
+        "Code: 1\n"
+        "Address: 0x0\n"
+        "Stack:\n"
+        "  Instruction Pointer: 0x108706\n"
+        "Event: segfault\n"
+    )
